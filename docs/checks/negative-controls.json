@@ -1,0 +1,71 @@
+[
+  {
+    "control": "unique_constraint_on_notification_log",
+    "healthy": {
+      "second_insert_rejected": true,
+      "log_rows": 1
+    },
+    "broken": {
+      "second_insert_accepted": true,
+      "log_rows": 2
+    },
+    "expected": "healthy rejects the second insert and stays at 1 row; without the constraint it accepts it and reaches 2 rows",
+    "verdict": "RED-WHEN-BROKEN",
+    "passed": true
+  },
+  {
+    "control": "unique_key_dimensions",
+    "healthy": {
+      "first_claim": true,
+      "same_template_same_business": false,
+      "different_template_same_business": true,
+      "different_business_same_template": true,
+      "log_rows": 3
+    },
+    "broken": {
+      "raw_duplicate_accepted": true,
+      "log_rows": 4,
+      "service_raises_programming_error": true
+    },
+    "expected": [
+      "the same triple is rejected while a different template_key or business_id is accepted",
+      "(3 rows); with the constraint dropped a raw duplicate is accepted (4 rows) and the",
+      "service fails closed with a ProgrammingError instead of sending twice"
+    ],
+    "verdict": "RED-WHEN-BROKEN",
+    "passed": true
+  },
+  {
+    "control": "review_invite_requires_completed_status",
+    "healthy": {
+      "sent": 1,
+      "invited": [
+        "contact-done"
+      ]
+    },
+    "broken": {
+      "sent": 2,
+      "invited": [
+        "contact-absent",
+        "contact-done"
+      ]
+    },
+    "expected": "healthy invites only contact-done, broken also invites contact-absent",
+    "verdict": "RED-WHEN-BROKEN",
+    "passed": true
+  },
+  {
+    "control": "pii_guard_flags_a_mobile_number",
+    "healthy": {
+      "hits": [
+        ".remark:mobile_number"
+      ]
+    },
+    "broken": {
+      "hits_without_guard": []
+    },
+    "expected": "guard reports .remark:mobile_number; without it the payload passes",
+    "verdict": "RED-WHEN-BROKEN",
+    "passed": true
+  }
+]

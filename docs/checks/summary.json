@@ -1,0 +1,48 @@
+{
+  "generated_at": "2026-12-01T03:43:21.425075+00:00",
+  "python": "3.11.9",
+  "commands": [
+    {
+      "label": "alembic upgrade head",
+      "command": "C:\\Users\\Administrator\\.venvs\\hf-bgm\\Scripts\\python.exe -m alembic upgrade head",
+      "exit_code": 0,
+      "last_line": "INFO  [alembic.runtime.migration] Running upgrade  -> 0001_acad_notification_log, academy notification tables"
+    },
+    {
+      "label": "alembic downgrade base",
+      "command": "C:\\Users\\Administrator\\.venvs\\hf-bgm\\Scripts\\python.exe -m alembic downgrade base",
+      "exit_code": 0,
+      "last_line": "INFO  [alembic.runtime.migration] Running downgrade 0001_acad_notification_log -> , academy notification tables"
+    },
+    {
+      "label": "alembic upgrade head (again)",
+      "command": "C:\\Users\\Administrator\\.venvs\\hf-bgm\\Scripts\\python.exe -m alembic upgrade head",
+      "exit_code": 0,
+      "last_line": "INFO  [alembic.runtime.migration] Running upgrade  -> 0001_acad_notification_log, academy notification tables"
+    },
+    {
+      "label": "pytest -v",
+      "command": "C:\\Users\\Administrator\\.venvs\\hf-bgm\\Scripts\\python.exe -m pytest -v --no-header -p no:cacheprovider",
+      "exit_code": 0,
+      "last_line": "======================= 46 passed in 119.84s (0:01:59) ========================"
+    },
+    {
+      "label": "pytest passed count",
+      "command": "grep PASSED docs/checks/pytest.log",
+      "exit_code": 0,
+      "last_line": "46"
+    },
+    {
+      "label": "demo walkthrough",
+      "command": "C:\\Users\\Administrator\\.venvs\\hf-bgm\\Scripts\\python.exe samples/demo_walkthrough.py",
+      "exit_code": 0,
+      "last_line": "review invites sent: 1 to ['contact-demo-c']"
+    },
+    {
+      "label": "negative controls",
+      "command": "C:\\Users\\Administrator\\.venvs\\hf-bgm\\Scripts\\python.exe tools/negative_controls.py",
+      "exit_code": 0,
+      "last_line": "controls 4/4 turned red when broken"
+    }
+  ]
+}

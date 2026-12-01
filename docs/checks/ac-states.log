@@ -1,0 +1,22 @@
+AC | 检查项 | 期望 | 实测 | 证据
+AC1 | 开课前 24 小时提醒发出 | 1 条，template_key=class_reminder_24h | sent=1, per_template={"class_reminder_24h": 1} | tests/test_ac1_reminders.py::test_pre_class_reminder_twice_only；docs/checks/pytest.log
+AC1 | 开课前 2 小时提醒发出 | 1 条，template_key=class_reminder_2h | sent=1, per_template={"class_reminder_2h": 1} | 同上
+AC1 | 定时任务重复执行不重复发送 | 再跑 3 次 sent 均为 0，日志行数不变 | sent=[0, 0, 0], duplicates=[1, 1, 1], 新增行数=2 | 同上
+AC1 | 24h 与 2h 是两个独立槽位 | business_id 分别为 <课期>:T-24h 与 :T-2h | ids[0].endswith(":T-24h") 且 ids[1].endswith(":T-2h") | test_reminder_business_id_separates_horizons
+AC1 | 候补与已拒绝不收到课前提醒 | 只发 enrolled | sent=1, skipped_status=2 | test_reminder_skips_seats_without_a_confirmed_place
+AC1 | 唯一约束在库层生效 | 第二次原生插入被拒 | IntegrityError；行数保持 1 | test_unique_key_rejects_a_second_insert_at_the_database_level；docs/checks/negative-controls.json
+AC2 | 未授权只产生站内通知 | 订阅消息调用 0 次，站内通知 1 条 | subscribe_sender.calls == [], inbox 行数 1, channel=inbox | tests/test_ac2_authorisation.py::test_unauthorized_only_inbox
+AC2 | 正向对照：已授权会调发送接口 | 调用 1 次 | calls == 1, channel=subscribe, inbox 行数 0 | test_authorized_member_receives_subscribe_message
+AC2 | 授权按模板区分 | 只授权 24h 时，报名通知仍走站内 | 订阅调用 1 次，站内 1 条 | test_grant_is_per_template_not_per_member
+AC2 | 撤销的授权视作未授权 | 走站内 | calls == [], inbox 行数 1 | test_revoked_grant_falls_back_to_inbox
+AC3 | absent 学员不收到评价邀请 | 只有 completed 收到 | considered=1, sent=1, invited=["contact-g01"] | tests/test_ac3_review_invite.py::test_absent_student_no_review_invite
+AC3 | 正向对照：completed 学员收到 | 1 条 review_invite | invited == ["contact-g01"] | 同上
+AC3 | 课期结束后 2 小时才发 | 1 小时时 0 条，2 小时边界 1 条 | early.sent=0, boundary.sent=1 | test_review_invite_goes_only_after_the_delay
+AC3 | 每次报名只发一次（同课期两学员各一条） | 2 条，重扫 0 条 | first.sent=2, second.sent=0, duplicates=2 | test_review_invite_is_sent_once_per_seat
+AC3 | 只发 completed | 其他状态被过滤 | considered=1, invited=["contact-i01"] | test_waitlisted_and_cancelled_seats_are_never_invited
+范围 | 模板 id 从环境变量读 | 缺一个即失败，消息只列变量名 | ConfigError，消息含 WX_TEMPLATE_REVIEW_INVITE 且不含 tpl- | tests/test_config_and_pii.py::test_missing_template_id_fails_fast_and_names_only_the_variable
+范围 | 消息内容不含个人信息 | 含手机号的 payload 被拒 | PiiLeakError: .remark:mobile_number | test_pii_guard_rejects_personal_data_in_a_value
+范围 | 未录取不含内部原因 | 上下文带内部原因也不进消息 | payload 无 internal 键，正文不含「内部备注」 | test_rejected_camp_application_carries_no_internal_reason
+范围 | 迁移可逆 | upgrade / downgrade / re-upgrade 三次 exit=0 | 三次 exit_code 均为 0 | docs/checks/alembic-upgrade.log、alembic-downgrade.log、alembic-reupgrade.log
+范围 | 全量用例 | 46 passed | 46 passed in 119.84s | docs/checks/pytest.log
+范围 | 反向对照会变红 | 4 条各自破坏后与健康实现不同 | controls 4/4 turned red when broken | docs/checks/negative-controls.log、negative-controls.json

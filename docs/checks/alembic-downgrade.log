@@ -1,0 +1,10 @@
+label: alembic downgrade base
+command: C:\Users\Administrator\.venvs\hf-bgm\Scripts\python.exe -m alembic downgrade base
+cwd: C:\tmp\w2004
+exit_code: 0
+last_line: INFO  [alembic.runtime.migration] Running downgrade 0001_acad_notification_log -> , academy notification tables
+
+--- raw output ---
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade 0001_acad_notification_log -> , academy notification tables
