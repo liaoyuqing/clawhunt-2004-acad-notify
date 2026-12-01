@@ -134,7 +134,9 @@ def claim_slot(
             recipient_contact_id=recipient_contact_id,
             template_key=template_key,
             business_id=business_id,
-            channel=STATUS_PENDING,
+            # channel stays NULL: this row is a lease, not a delivery. Writing
+            # "pending" into channel would claim a delivery fact that does not
+            # exist yet - the grant lookup has not even run.
             status=STATUS_PENDING,
             updated_at=moment,
         )
@@ -175,7 +177,7 @@ def _finish_slot(
     template_key: str,
     business_id: str,
     recipient_contact_id: str,
-    channel: str,
+    channel: str | None,
     status: str,
     sent_at: datetime | None,
     at: datetime,
@@ -296,7 +298,8 @@ class NotificationService:
                 template_key=template_key,
                 business_id=business_id,
                 recipient_contact_id=recipient_contact_id,
-                channel=STATUS_PENDING,
+                # failed to deliver, so no channel was used: NULL, not a status word.
+                channel=None,
                 status=STATUS_FAILED,
                 sent_at=None,
                 at=moment,

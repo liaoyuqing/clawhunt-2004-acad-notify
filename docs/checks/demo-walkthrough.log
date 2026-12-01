@@ -11,8 +11,8 @@ scan 1: sent=2 duplicates=0 per_template={"class_reminder_24h": 2}
 scan 2: sent=0 duplicates=2 per_template={}
 scan 3: sent=0 duplicates=2 per_template={}
 notification_log rows: 2
-   class_reminder_24h 932b0d11-b1b7-4800-8128-9de7be4ad840:T-24h contact-demo-a subscribe
-   class_reminder_24h 932b0d11-b1b7-4800-8128-9de7be4ad840:T-24h contact-demo-b inbox
+   class_reminder_24h a60921cb-bfee-4f9d-88ab-6e08da01b82e:T-24h contact-demo-a subscribe
+   class_reminder_24h a60921cb-bfee-4f9d-88ab-6e08da01b82e:T-24h contact-demo-b inbox
 subscribe sender calls: 1
 stale claim reclaimed: sent=1 status=sent
 review invites sent: 1 to ['contact-demo-c']

@@ -29,6 +29,34 @@ def _inbox_rows(tenant) -> list[tuple[str, str, str]]:
     return [tuple(row) for row in rows]
 
 
+def _log_channels(tenant) -> list[tuple[str, str | None, str]]:
+    with tenant.engine.connect() as conn:
+        rows = conn.execute(
+            sa.text(
+                "select template_key, channel, status from acad_notification_log "
+                "order by template_key, recipient_contact_id"
+            )
+        ).all()
+    return [tuple(row) for row in rows]
+
+
+def test_delivered_row_carries_a_channel_not_a_status_word(tenant, session, service):
+    """``channel`` records how the message left, so it is never a lease state.
+
+    A claim row is inserted with channel NULL because the grant lookup has not run
+    yet; the value is stamped once, at delivery, as subscribe or inbox.
+    """
+    row = make_session_row(tenant, starts_at=NOW + timedelta(hours=24))
+    enrollment = add_enrollment(tenant, row, "contact-e09", "enrolled")
+
+    result = notify_enrollment_created(session, service, row=row, enrollment=enrollment)
+    session.commit()
+
+    assert result.outcome == "sent"
+    assert _log_channels(tenant) == [("enroll_success", "inbox", "sent")]
+    assert "pending" not in {channel for _, channel, _ in _log_channels(tenant)}
+
+
 def test_unauthorized_only_inbox(tenant, session, service):
     """No grant row -> one inbox row, zero subscribe calls."""
     row = make_session_row(tenant, starts_at=NOW + timedelta(hours=24))

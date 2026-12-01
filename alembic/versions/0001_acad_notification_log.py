@@ -89,7 +89,9 @@ def upgrade() -> None:
         sa.Column("recipient_contact_id", sa.String(length=64), nullable=False),
         sa.Column("template_key", sa.String(length=64), nullable=False),
         sa.Column("business_id", sa.String(length=128), nullable=False),
-        sa.Column("channel", sa.String(length=16), nullable=False),
+        # NULL on purpose: a fresh row is only a lease, and the channel
+        # (subscribe vs inbox) is unknown until the grant lookup runs.
+        sa.Column("channel", sa.String(length=16), nullable=True),
         sa.Column("status", sa.String(length=16), nullable=False),
         sa.Column("sent_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("failure_reason", sa.Text(), nullable=True),

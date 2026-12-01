@@ -16,7 +16,7 @@
 | psycopg | 3.2.3 | 只装 psycopg 3，不装 psycopg2 |
 | Alembic | 1.13.3 | 发送记录表迁移 |
 | PostgreSQL | 16 | 实测 16.16；唯一约束与 `ON CONFLICT` 语义依赖 PG，SQLite 不支持 |
-| pytest | 8.3.4 | 49 条用例 |
+| pytest | 8.3.4 | 51 条用例 |
 
 安装：
 
@@ -70,7 +70,7 @@ python -m app --tick                 # 只跑一次定时扫描并打印摘要
 python -m pytest -v
 ```
 
-预期末行：`49 passed`。实测一次完整运行见 `docs/checks/pytest.log` 的 `last_line`。
+预期末行：`51 passed`。实测一次完整运行见 `docs/checks/pytest.log` 的 `last_line`。
 
 测试需要真 PostgreSQL 16（`ACAD_TEST_DATABASE_URL`）。每条用例建一个独立 schema、跑完 drop，
 彼此不干扰，也不会污染共享库。用例不使用 sleep，时钟一律注入（`now=`）。
@@ -79,7 +79,7 @@ python -m pytest -v
 
 ```
 python tools/run_checks.py            # 重跑迁移、全量用例、反向对照，重写 docs/checks/
-python tools/negative_controls.py     # 只跑四条反向对照
+python tools/negative_controls.py     # 只跑五条反向对照
 python samples/demo_walkthrough.py    # 打印一遍完整流程，便于人工核对
 ```
 
@@ -88,7 +88,7 @@ python samples/demo_walkthrough.py    # 打印一遍完整流程，便于人工�
 | 文件 | 内容 |
 | --- | --- |
 | `alembic-upgrade.log` / `alembic-downgrade.log` / `alembic-reupgrade.log` | 迁移三连，三份都是 `exit_code: 0` |
-| `pytest.log` | 全量 verbose 输出，末行为当次真实的 `49 passed in ...` |
+| `pytest.log` | 全量 verbose 输出，末行为当次真实的 `51 passed in ...` |
 | `demo-walkthrough.log` | `samples/demo_walkthrough.py` 的完整输出，末行 `review invites sent: 1 to ['contact-demo-c']` |
 | `negative-controls.log` / `negative-controls.json` | 五条反向对照，逐条给健康值与破坏值 |
 | `ac-states.log` | 固定字段的验收状态表（AC / 检查项 / 期望 / 实测 / 证据） |
@@ -136,6 +136,8 @@ aborted，每行都要再套 `SAVEPOINT`，而且仍要自己重新查赢家。`
 
 `status` 取值：`pending`（刚抢到）→ `sending`（被接管、在途）→ `sent`（已发）；发送抛异常则置 `failed` 并把异常摘要写进 `failure_reason`（不含个人信息），绝不留在 `pending` 当僵尸。`CLAIM_TTL` 默认 5 分钟（`service.py` 常量，可注入）：够一次 HTTP 发送，又不至于让崩溃拖慢太多。租约起点是 `updated_at`，没有单独的 `claimed_at` 列。
 
+`channel` 与 `status` 是两件事：抢槽时还没查授权，这一列**留 NULL**（迁移里 `nullable=True`），只有真正投递完成才写 `subscribe` 或 `inbox`；发送失败写 NULL + `status='failed'`。把 `pending` 写进 `channel` 会让「投递渠道」这一事实被租约状态污染，所以不这么做。用例 `test_delivered_row_carries_a_channel_not_a_status_word` 断言落定后的 `channel` 只可能是 `subscribe`/`inbox`，绝不是 `pending`。
+
 **投递语义是 at-least-once，不是 exactly-once。** 一个抢到行就崩溃的 worker，在 `CLAIM_TTL` 到期前和「只是慢」无法区分；接管者会再发一次。为降低重复风险，每次发送都带一个由三元组派生的 `idempotency_key`（`sha256` 前 32 位，见 `service.py::idempotency_key`），真实微信网关可用它去重，桩实现忽略即可。反过来，「永不回收」会把每次崩溃都变成一条永久丢失的提醒，对课前提醒更糟——所以选回收 + 幂等键，并如实说明这条边界。
 
 ## 7. 授权与降级
@@ -176,8 +178,8 @@ app/
   scheduler.py         每 10 分钟一次的扫描外壳
   api.py               /healthz 与两个 /internal/scans/*
   factory.py           adapter 装配（唯一需要改的对接点）
-alembic/versions/0001_acad_notification_log.py   五张表 + 唯一约束
-tests/                 49 条用例，按 AC 分文件
+alembic/versions/0001_acad_notification_log.py   六张表 + 唯一约束
+tests/                 51 条用例，按 AC 分文件
 tools/                 run_checks.py（重生成证据）、negative_controls.py（反向对照）
 samples/               demo_walkthrough.py（人工核对的完整流程）
 docs/checks/           机器可读证据

@@ -105,7 +105,10 @@ class NotificationLog(SevenFieldMixin, Base):
     recipient_contact_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     template_key: Mapped[str] = mapped_column(String(64), nullable=False)
     business_id: Mapped[str] = mapped_column(String(128), nullable=False)
-    channel: Mapped[str] = mapped_column(String(16), nullable=False)
+    # NULL while the row is only a lease: the channel is not known until the
+    # grant lookup says subscribe-or-inbox, so writing a channel here would mix
+    # a delivery fact with a lease state. It is stamped once, at delivery.
+    channel: Mapped[str | None] = mapped_column(String(16), nullable=True)
     # pending -> sending -> sent, or failed when the send path raised. A row that
     # stops at pending/sending past CLAIM_TTL is a dead worker's lease and may be
     # taken over; failure_reason carries the exception summary (never personal data)

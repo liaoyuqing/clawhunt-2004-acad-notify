@@ -439,7 +439,6 @@ def control_lease_reclaim(base_url: str) -> dict:
                     recipient_contact_id="contact-nc",
                     template_key="review_invite",
                     business_id="biz-stale",
-                    channel="pending",
                     status="pending",
                 )
                 .on_conflict_do_nothing(constraint="uq_acad_notification_log_once")

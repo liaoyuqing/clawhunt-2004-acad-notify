@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-01T06:46:59.362626+00:00",
+  "generated_at": "2026-12-01T11:39:29.973666+00:00",
   "python": "3.11.9",
   "commands": [
     {
@@ -24,13 +24,13 @@
       "label": "pytest -v",
       "command": "C:\\Users\\Administrator\\.venvs\\hf-bgm\\Scripts\\python.exe -m pytest -v --no-header -p no:cacheprovider",
       "exit_code": 0,
-      "last_line": "======================= 49 passed in 128.20s (0:02:08) ========================"
+      "last_line": "======================= 51 passed in 139.91s (0:02:19) ========================"
     },
     {
       "label": "pytest passed count",
       "command": "grep PASSED docs/checks/pytest.log",
       "exit_code": 0,
-      "last_line": "49"
+      "last_line": "51"
     },
     {
       "label": "demo walkthrough",

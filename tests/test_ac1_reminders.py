@@ -27,6 +27,34 @@ def _log_rows(tenant) -> list[tuple[str, str, str, str, str]]:
     return [tuple(row) for row in rows]
 
 
+def test_two_recipients_in_one_session_both_get_notified(tenant, session, service):
+    """The unique key ends with the recipient, so one class may notify many seats.
+
+    Both rows share one ``business_id`` (``<session>:T-24h``) on purpose: if the key
+    were only (template_key, business_id) the second member would be swallowed as a
+    duplicate of the first.
+    """
+    row = make_session_row(tenant, starts_at=NOW + timedelta(hours=24))
+    add_enrollment(tenant, row, "contact-r01", "enrolled")
+    add_enrollment(tenant, row, "contact-r02", "enrolled")
+    _grant(tenant, "contact-r01", "class_reminder_24h")
+    _grant(tenant, "contact-r02", "class_reminder_24h")
+
+    stats = scan_due_reminders(session, service, now=NOW)
+    session.commit()
+
+    assert stats.sent == 2, "two enrolled seats must both be reminded"
+    assert stats.duplicates == 0
+    rows = _log_rows(tenant)
+    assert len(rows) == 2
+    assert {r[1] for r in rows} == {reminder_business_id(row.id, 24)}
+    assert {r[2] for r in rows} == {"contact-r01", "contact-r02"}
+    assert {r[0] for r in rows} == {"class_reminder_24h"}
+    # channel is a delivery fact, never a lease word: both were authorised.
+    assert {r[3] for r in rows} == {"subscribe"}
+    assert {r[4] for r in rows} == {"sent"}
+
+
 def test_pre_class_reminder_twice_only(tenant, session, service):
     """24 hours and 2 hours before the class, one message each, never twice."""
     starts_at = NOW + timedelta(hours=24)
@@ -192,7 +220,7 @@ def _insert_claim(tenant, *, template_key: str, business_id: str, contact: str, 
                 "(id, org_id, site_id, created_at, created_by, updated_at, "
                 " recipient_contact_id, template_key, business_id, channel, status) "
                 "values (gen_random_uuid(), 'org-demo', 'site-demo', now(), 'fixture', :ua, "
-                " :contact, :template_key, :business_id, 'pending', :status)"
+                " :contact, :template_key, :business_id, null, :status)"
             ),
             {
                 "ua": updated_at,
