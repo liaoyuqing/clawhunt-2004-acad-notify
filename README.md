@@ -91,6 +91,7 @@ python samples/demo_walkthrough.py    # 打印一遍完整流程，便于人工�
 | `pytest.log` | 全量 verbose 输出，末行为当次真实的 `51 passed in ...` |
 | `demo-walkthrough.log` | `samples/demo_walkthrough.py` 的完整输出，末行 `review invites sent: 1 to ['contact-demo-c']` |
 | `negative-controls.log` / `negative-controls.json` | 五条反向对照，逐条给健康值与破坏值 |
+| `constraint.log` | 迁移后在 `pg_constraint` 里读回的唯一键定义（幂等机制的实物证据，不是推断） |
 | `ac-states.log` | 固定字段的验收状态表（AC / 检查项 / 期望 / 实测 / 证据） |
 | `summary.json` | 本次生成时间、Python 版本与每条命令的退出码 |
 
@@ -134,7 +135,7 @@ aborted，每行都要再套 `SAVEPOINT`，而且仍要自己重新查赢家。`
 1. 第一段照旧 `INSERT ... ON CONFLICT DO NOTHING RETURNING id`——插进去就是抢到；
 2. 插不进去时，第二段用一条原子 `UPDATE ... WHERE 三元组 AND status IN ('pending','sending') AND updated_at < now - CLAIM_TTL RETURNING id` 尝试接管僵尸槽位；拿到行即接管成功，拿不到说明有别人在途（`duplicate`）。用 UPDATE…RETURNING 而不是先 SELECT 再 UPDATE，是为两个 worker 同时接管时只有一个能拿到行。`status='failed'`（发送失败后显式释放）的行不受 TTL 限制，下一轮立即重试。
 
-`status` 取值：`pending`（刚抢到）→ `sending`（被接管、在途）→ `sent`（已发）；发送抛异常则置 `failed` 并把异常摘要写进 `failure_reason`（不含个人信息），绝不留在 `pending` 当僵尸。`CLAIM_TTL` 默认 5 分钟（`service.py` 常量，可注入）：够一次 HTTP 发送，又不至于让崩溃拖慢太多。租约起点是 `updated_at`，没有单独的 `claimed_at` 列。
+失败释放的行**不会消失**：`status='failed'`、行仍在表里，下一轮接管的是同一行（不是新插一行），所以崩溃或失败都不会让下一次扫描多出一条记录。`status` 取值：`pending`（刚抢到）→ `sending`（被接管、在途）→ `sent`（已发）；发送抛异常则置 `failed` 并把异常摘要写进 `failure_reason`（不含个人信息），绝不留在 `pending` 当僵尸。`CLAIM_TTL` 默认 5 分钟（`service.py` 常量，可注入）：够一次 HTTP 发送，又不至于让崩溃拖慢太多。租约起点是 `updated_at`，没有单独的 `claimed_at` 列。
 
 `channel` 与 `status` 是两件事：抢槽时还没查授权，这一列**留 NULL**（迁移里 `nullable=True`），只有真正投递完成才写 `subscribe` 或 `inbox`；发送失败写 NULL + `status='failed'`。把 `pending` 写进 `channel` 会让「投递渠道」这一事实被租约状态污染，所以不这么做。用例 `test_delivered_row_carries_a_channel_not_a_status_word` 断言落定后的 `channel` 只可能是 `subscribe`/`inbox`，绝不是 `pending`。
 

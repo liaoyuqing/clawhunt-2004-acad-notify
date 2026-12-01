@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-01T11:39:29.973666+00:00",
+  "generated_at": "2026-12-01T12:30:21.548223+00:00",
   "python": "3.11.9",
   "commands": [
     {
@@ -21,10 +21,16 @@
       "last_line": "INFO  [alembic.runtime.migration] Running upgrade  -> 0001_acad_notification_log, academy notification tables"
     },
     {
+      "label": "unique constraint on acad_notification_log",
+      "command": "sql: select conname || ' on ' || conrelid::regclass || ': ' || pg_get_constraintdef(oid) from pg_constraint where conname = 'uq_acad_notification_log_once'",
+      "exit_code": 0,
+      "last_line": "uq_acad_notification_log_once on acad_notification_log: UNIQUE (template_key, business_id, recipient_contact_id)"
+    },
+    {
       "label": "pytest -v",
       "command": "C:\\Users\\Administrator\\.venvs\\hf-bgm\\Scripts\\python.exe -m pytest -v --no-header -p no:cacheprovider",
       "exit_code": 0,
-      "last_line": "======================= 51 passed in 139.91s (0:02:19) ========================"
+      "last_line": "======================= 51 passed in 140.28s (0:02:20) ========================"
     },
     {
       "label": "pytest passed count",

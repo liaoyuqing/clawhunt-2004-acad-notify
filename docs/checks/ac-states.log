@@ -23,5 +23,6 @@ AC3 | 只发 completed | 其他状态被过滤 | considered=1, invited=["contact
 范围 | 迁移可逆 | upgrade / downgrade / re-upgrade 三次 exit=0 | 三次 exit_code 均为 0 | docs/checks/alembic-upgrade.log、alembic-downgrade.log、alembic-reupgrade.log
 AC1 | 同课期两学员都收到课前提醒 | 2 条，唯一键含收件人 | sent=2, duplicates=0, business_id 相同, channel 均 subscribe | test_two_recipients_in_one_session_both_get_notified
 AC2 | 投递渠道不写状态词 | channel 只可能是 subscribe/inbox | channels=[("enroll_success", "inbox", "sent")] | test_delivered_row_carries_a_channel_not_a_status_word
-范围 | 全量用例 | 51 passed | 51 passed in 139.91s (0:02:19) | docs/checks/pytest.log
+范围 | 唯一键在库层由迁移创建 | `alembic upgrade head` 后 `pg_constraint` 可读回三列唯一键 | uq_acad_notification_log_once on acad_notification_log: UNIQUE (template_key, business_id, recipient_contact_id) | docs/checks/constraint.log
+范围 | 全量用例 | 51 passed | 51 passed in 140.28s (0:02:20) | docs/checks/pytest.log
 范围 | 反向对照会变红 | 5 条各自破坏后与健康实现不同 | controls 5/5 turned red when broken | docs/checks/negative-controls.log、negative-controls.json

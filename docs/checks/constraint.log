@@ -1,0 +1,8 @@
+label: unique constraint on acad_notification_log
+command: sql: select conname || ' on ' || conrelid::regclass || ': ' || pg_get_constraintdef(oid) from pg_constraint where conname = 'uq_acad_notification_log_once'
+cwd: C:\tmp\w2004
+exit_code: 0
+last_line: uq_acad_notification_log_once on acad_notification_log: UNIQUE (template_key, business_id, recipient_contact_id)
+
+--- raw output ---
+uq_acad_notification_log_once on acad_notification_log: UNIQUE (template_key, business_id, recipient_contact_id)

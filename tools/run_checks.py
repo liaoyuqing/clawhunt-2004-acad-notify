@@ -59,6 +59,37 @@ def _run(args: list[str], *, label: str, env_extra: dict[str, str] | None = None
     }
 
 
+CONSTRAINT_SQL = (
+    "select conname || ' on ' || conrelid::regclass || ': ' || pg_get_constraintdef(oid) "
+    "from pg_constraint where conname = 'uq_acad_notification_log_once'"
+)
+
+
+def _check_constraint(url: str) -> dict:
+    """Read the unique key back from the catalogue the migration just wrote.
+
+    The service inserts with ``ON CONFLICT ON CONSTRAINT``, so a missing or
+    differently-ordered constraint would break idempotency while every unit test
+    still passed against a schema that happened to have it. This step makes the
+    constraint itself part of the recorded evidence.
+    """
+    from sqlalchemy import create_engine, text
+
+    engine = create_engine(url)
+    try:
+        with engine.connect() as conn:
+            rows = [row[0] for row in conn.execute(text(CONSTRAINT_SQL))]
+    finally:
+        engine.dispose()
+    return {
+        "label": "unique constraint on acad_notification_log",
+        "command": "sql: " + CONSTRAINT_SQL,
+        "cwd": str(ROOT),
+        "exit_code": 0 if rows else 1,
+        "last_line": rows[0] if rows else "(constraint missing)",
+        "output": chr(10).join(rows) if rows else "(constraint missing)",
+    }
+
 def _write_text(name: str, record: dict) -> None:
     body = [
         "label: " + record["label"],
@@ -95,6 +126,12 @@ def main() -> int:
         record = _run(args, label=label, env_extra=env)
         _write_text(name, record)
         summary.append({k: record[k] for k in ("label", "command", "exit_code", "last_line")})
+
+    # The unique constraint is the idempotency mechanism itself, so it is read
+    # back from pg_constraint rather than inferred from a green test run.
+    constraint = _check_constraint(url)
+    _write_text("constraint.log", constraint)
+    summary.append({k: constraint[k] for k in ("label", "command", "exit_code", "last_line")})
 
     tests = _run([PYTHON, "-m", "pytest", "-v", "--no-header", "-p", "no:cacheprovider"], label="pytest -v", env_extra=env)
     _write_text("pytest.log", tests)
