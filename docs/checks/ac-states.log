@@ -21,5 +21,5 @@ AC3 | 只发 completed | 其他状态被过滤 | considered=1, invited=["contact
 范围 | 消息内容不含个人信息 | 含手机号的 payload 被拒 | PiiLeakError: .remark:mobile_number | test_pii_guard_rejects_personal_data_in_a_value
 范围 | 未录取不含内部原因 | 上下文带内部原因也不进消息 | payload 无 internal 键，正文不含「内部备注」 | test_rejected_camp_application_carries_no_internal_reason
 范围 | 迁移可逆 | upgrade / downgrade / re-upgrade 三次 exit=0 | 三次 exit_code 均为 0 | docs/checks/alembic-upgrade.log、alembic-downgrade.log、alembic-reupgrade.log
-范围 | 全量用例 | 49 passed | 49 passed in 221.17s | docs/checks/pytest.log
+范围 | 全量用例 | 49 passed | 49 passed in 128.20s | docs/checks/pytest.log
 范围 | 反向对照会变红 | 5 条各自破坏后与健康实现不同 | controls 5/5 turned red when broken | docs/checks/negative-controls.log、negative-controls.json
