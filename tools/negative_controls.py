@@ -378,6 +378,97 @@ def control_pii_guard(base_url: str) -> dict:
     }
 
 
+def control_lease_reclaim(base_url: str) -> dict:
+    """Without stale-claim takeover a crashed worker's slot is lost forever.
+
+    A row left in ``pending`` with an ``updated_at`` older than ``CLAIM_TTL`` is what
+    a worker leaves behind when it dies between claiming and stamping. The healthy
+    ``claim_slot`` reclaims it (returns True and flips the row to ``sending``); an
+    insert-only variant that skips the takeover UPDATE reports a duplicate and the
+    notification is never sent - a silent, permanent loss.
+    """
+    admin, engine, schema, factory = _fresh(base_url)
+    try:
+        stale_at = NOW - timedelta(minutes=10)
+
+        def seed_stale() -> None:
+            with engine.begin() as conn:
+                conn.execute(sa.text("delete from acad_notification_log"))
+                conn.execute(
+                    sa.text(
+                        "insert into acad_notification_log "
+                        "(id, org_id, site_id, created_at, created_by, updated_at, "
+                        " recipient_contact_id, template_key, business_id, channel, status) "
+                        "values (gen_random_uuid(), 'org-demo', 'site-demo', now(), 'nc', :ua, "
+                        " 'contact-nc', 'review_invite', 'biz-stale', 'pending', 'pending')"
+                    ),
+                    {"ua": stale_at},
+                )
+
+        seed_stale()
+        with factory() as s:
+            healthy_claim = claim_slot(
+                s,
+                template_key="review_invite",
+                business_id="biz-stale",
+                recipient_contact_id="contact-nc",
+                org_id="org-demo",
+                site_id="site-demo",
+                now=NOW,
+            )
+            s.commit()
+        with engine.connect() as conn:
+            healthy_status = conn.execute(
+                sa.text(
+                    "select status from acad_notification_log where business_id = 'biz-stale'"
+                )
+            ).scalar_one()
+
+        # Insert-only variant: the pre-rework behaviour. No takeover UPDATE.
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+        from app.models import NotificationLog
+
+        seed_stale()
+        with factory() as s:
+            stmt = (
+                pg_insert(NotificationLog)
+                .values(
+                    org_id="org-demo",
+                    site_id="site-demo",
+                    created_by="nc",
+                    recipient_contact_id="contact-nc",
+                    template_key="review_invite",
+                    business_id="biz-stale",
+                    channel="pending",
+                    status="pending",
+                )
+                .on_conflict_do_nothing(constraint="uq_acad_notification_log_once")
+                .returning(NotificationLog.id)
+            )
+            broken_claim = s.execute(stmt).scalar_one_or_none() is not None
+            s.commit()
+
+        healthy = {"stale_claim_taken_over": healthy_claim, "status_after": healthy_status}
+        broken = {"insert_only_claim": broken_claim}
+        ok = (
+            healthy == {"stale_claim_taken_over": True, "status_after": "sending"}
+            and broken == {"insert_only_claim": False}
+        )
+        return {
+            "control": "stale_claim_reclaimed",
+            "healthy": healthy,
+            "broken": broken,
+            "expected": (
+                "the healthy claim_slot takes over a stale lease (status -> sending); "
+                "an insert-only variant reports a duplicate and the message is lost"
+            ),
+            "verdict": "RED-WHEN-BROKEN" if ok else "INCONCLUSIVE",
+            "passed": ok,
+        }
+    finally:
+        _drop(admin, engine, schema)
+
+
 def main() -> int:
     raw = os.environ.get("ACAD_TEST_DATABASE_URL", "").strip()
     if not raw:
@@ -389,6 +480,7 @@ def main() -> int:
         control_unique_key_dimensions(base_url),
         control_absent_filter(base_url),
         control_pii_guard(base_url),
+        control_lease_reclaim(base_url),
     ]
     for item in results:
         print(

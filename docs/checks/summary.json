@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-01T03:43:21.425075+00:00",
+  "generated_at": "2026-12-01T06:46:59.362626+00:00",
   "python": "3.11.9",
   "commands": [
     {
@@ -24,13 +24,13 @@
       "label": "pytest -v",
       "command": "C:\\Users\\Administrator\\.venvs\\hf-bgm\\Scripts\\python.exe -m pytest -v --no-header -p no:cacheprovider",
       "exit_code": 0,
-      "last_line": "======================= 46 passed in 119.84s (0:01:59) ========================"
+      "last_line": "======================= 49 passed in 128.20s (0:02:08) ========================"
     },
     {
       "label": "pytest passed count",
       "command": "grep PASSED docs/checks/pytest.log",
       "exit_code": 0,
-      "last_line": "46"
+      "last_line": "49"
     },
     {
       "label": "demo walkthrough",
@@ -42,7 +42,7 @@
       "label": "negative controls",
       "command": "C:\\Users\\Administrator\\.venvs\\hf-bgm\\Scripts\\python.exe tools/negative_controls.py",
       "exit_code": 0,
-      "last_line": "controls 4/4 turned red when broken"
+      "last_line": "controls 5/5 turned red when broken"
     }
   ]
 }

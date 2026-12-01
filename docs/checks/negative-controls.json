@@ -67,5 +67,18 @@
     "expected": "guard reports .remark:mobile_number; without it the payload passes",
     "verdict": "RED-WHEN-BROKEN",
     "passed": true
+  },
+  {
+    "control": "stale_claim_reclaimed",
+    "healthy": {
+      "stale_claim_taken_over": true,
+      "status_after": "sending"
+    },
+    "broken": {
+      "insert_only_claim": false
+    },
+    "expected": "the healthy claim_slot takes over a stale lease (status -> sending); an insert-only variant reports a duplicate and the message is lost",
+    "verdict": "RED-WHEN-BROKEN",
+    "passed": true
   }
 ]

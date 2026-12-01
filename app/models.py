@@ -90,8 +90,14 @@ class NotificationLog(SevenFieldMixin, Base):
     """One row per delivered notification attempt that won the unique key.
 
     The uniqueness of ``(template_key, business_id, recipient_contact_id)`` is
-    enforced by a real unique index, not only by application-side checks: two
+    enforced by a real unique constraint, not only by application-side checks: two
     workers scanning at the same moment can both insert, and only one wins.
+
+    The row doubles as the send lease. ``status`` walks pending -> sending ->
+    sent, or ends at failed when the send raised. ``updated_at`` is the lease
+    clock: a row stuck in pending/sending whose ``updated_at`` is older than
+    ``CLAIM_TTL`` is reclaimed by the next scan, so a worker that dies between
+    claiming and stamping costs one delayed send and never a lost message.
     """
 
     __tablename__ = "acad_notification_log"
@@ -100,8 +106,13 @@ class NotificationLog(SevenFieldMixin, Base):
     template_key: Mapped[str] = mapped_column(String(64), nullable=False)
     business_id: Mapped[str] = mapped_column(String(128), nullable=False)
     channel: Mapped[str] = mapped_column(String(16), nullable=False)
+    # pending -> sending -> sent, or failed when the send path raised. A row that
+    # stops at pending/sending past CLAIM_TTL is a dead worker's lease and may be
+    # taken over; failure_reason carries the exception summary (never personal data)
+    # so an operator can see why a slot was released.
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
         UniqueConstraint(

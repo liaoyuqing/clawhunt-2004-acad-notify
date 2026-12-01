@@ -262,6 +262,7 @@ def scan_due_reminders(
                     org_id=enrollment.org_id,
                     site_id=enrollment.site_id,
                     context=_session_context(row),
+                    now=now,
                 )
                 stats.record(template_key, result.outcome)
     return stats
@@ -316,6 +317,7 @@ def scan_due_review_invites(
             org_id=enrollment.org_id,
             site_id=enrollment.site_id,
             context=_session_context(row),
+            now=now,
         )
         stats.record("review_invite", result.outcome)
     return stats

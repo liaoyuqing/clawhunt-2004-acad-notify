@@ -2,11 +2,12 @@ label: negative controls
 command: C:\Users\Administrator\.venvs\hf-bgm\Scripts\python.exe tools/negative_controls.py
 cwd: C:\tmp\w2004
 exit_code: 0
-last_line: controls 4/4 turned red when broken
+last_line: controls 5/5 turned red when broken
 
 --- raw output ---
 unique_constraint_on_notification_log        RED-WHEN-BROKEN    PASS
 unique_key_dimensions                        RED-WHEN-BROKEN    PASS
 review_invite_requires_completed_status      RED-WHEN-BROKEN    PASS
 pii_guard_flags_a_mobile_number              RED-WHEN-BROKEN    PASS
-controls 4/4 turned red when broken
+stale_claim_reclaimed                        RED-WHEN-BROKEN    PASS
+controls 5/5 turned red when broken

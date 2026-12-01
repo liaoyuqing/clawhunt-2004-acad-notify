@@ -29,15 +29,28 @@ class InMemoryInbox:
 
 @dataclass
 class CountingSender:
-    """Subscribe sender that records every call and can be made to fail."""
+    """Subscribe sender that records every call and can be made to fail.
+
+    Every call also records the ``idempotency_key`` it was handed, so a test can
+    prove the same triple always yields the same key across a lease takeover.
+    """
 
     calls: list[tuple[str, str, dict[str, str]]] = field(default_factory=list)
+    idempotency_keys: list[str] = field(default_factory=list)
     fail_with: Exception | None = None
 
-    def send(self, contact_id: str, template_id: str, payload: dict[str, str]) -> None:
+    def send(
+        self,
+        contact_id: str,
+        template_id: str,
+        payload: dict[str, str],
+        *,
+        idempotency_key: str,
+    ) -> None:
         if self.fail_with is not None:
             raise self.fail_with
         self.calls.append((contact_id, template_id, dict(payload)))
+        self.idempotency_keys.append(idempotency_key)
 
 
 class DbInboxChannel:
@@ -116,7 +129,14 @@ class WeChatSubscribeSender:
         self._transport = transport
         self.last_error: str | None = None
 
-    def send(self, contact_id: str, template_id: str, payload: dict[str, str]) -> None:
+    def send(
+        self,
+        contact_id: str,
+        template_id: str,
+        payload: dict[str, str],
+        *,
+        idempotency_key: str,
+    ) -> None:
         data = {key: {"value": value} for key, value in payload.items() if value}
         self._transport(contact_id=contact_id, template_id=template_id, data=data)
 
@@ -129,3 +149,4 @@ class SentSubscribeMessage:
     template_id: str
     data: dict[str, dict[str, str]]
     at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+

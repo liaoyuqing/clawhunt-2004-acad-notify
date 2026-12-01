@@ -122,6 +122,53 @@ def main() -> int:
         print("  ", row[0], row[1], row[2], row[3])
     print("subscribe sender calls:", len(sender.calls))
 
+    # A second class 24 hours out whose worker claimed the slot and then died:
+    # the row is left pending with an old updated_at. The next scan must reclaim
+    # the lease and deliver, instead of treating the row as a duplicate forever.
+    with factory() as s:
+        crashed = AcademySession(
+            org_id="org-demo",
+            site_id="site-demo",
+            created_by="sample",
+            title="示例课·客户成功方法论",
+            starts_at=NOW + timedelta(hours=24),
+            ends_at=NOW + timedelta(hours=26),
+        )
+        s.add(crashed)
+        s.flush()
+        s.add(
+            Enrollment(
+                org_id="org-demo",
+                site_id="site-demo",
+                created_by="sample",
+                session_id=crashed.id,
+                contact_id="contact-demo-e",
+                status="enrolled",
+            )
+        )
+        s.commit()
+        crashed_business_id = "%s:T-24h" % crashed.id
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "insert into acad_notification_log "
+                "(id, org_id, site_id, created_at, created_by, updated_at, "
+                " recipient_contact_id, template_key, business_id, channel, status) "
+                "values (gen_random_uuid(), 'org-demo', 'site-demo', now(), 'sample', :ua, "
+                " 'contact-demo-e', 'class_reminder_24h', :bid, 'pending', 'pending')"
+            ),
+            {"ua": NOW - timedelta(minutes=10), "bid": crashed_business_id},
+        )
+    with factory() as s:
+        lease_stats = scan_due_reminders(s, service_for(s), now=NOW)
+        s.commit()
+    with engine.connect() as conn:
+        lease_status = conn.execute(
+            sa.text("select status from acad_notification_log where business_id = :bid"),
+            {"bid": crashed_business_id},
+        ).scalar_one()
+    print("stale claim reclaimed: sent=%d status=%s" % (lease_stats.sent, lease_status))
+
     ends_at = NOW - timedelta(hours=3)
     with factory() as s:
         finished = AcademySession(

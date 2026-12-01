@@ -4,9 +4,10 @@ Revision ID: 0001_acad_notification_log
 Revises:
 Create Date: 2026-12-01
 
-Creates the five tables this order needs. ``acad_notification_log`` carries the
+Creates the six tables this order needs. ``acad_notification_log`` carries the
 unique constraint that makes a send happen at most once per
-(template_key, business_id, recipient_contact_id).
+(template_key, business_id, recipient_contact_id), plus ``failure_reason`` so a
+claim released by a failed send can be inspected and retried.
 
 It is created as a UNIQUE *constraint* rather than a bare unique index because
 the service inserts with ``ON CONFLICT ON CONSTRAINT
@@ -91,6 +92,7 @@ def upgrade() -> None:
         sa.Column("channel", sa.String(length=16), nullable=False),
         sa.Column("status", sa.String(length=16), nullable=False),
         sa.Column("sent_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("failure_reason", sa.Text(), nullable=True),
         sa.UniqueConstraint(
             "template_key",
             "business_id",

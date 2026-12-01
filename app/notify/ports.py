@@ -22,8 +22,20 @@ class SubscribeStatusPort(Protocol):
 class SubscribeSender(Protocol):
     """WeChat subscribe message sender (``subscribeMessage.send``)."""
 
-    def send(self, contact_id: str, template_id: str, payload: dict[str, str]) -> None:
-        """Deliver one subscribe message; raises on transport failure."""
+    def send(
+        self,
+        contact_id: str,
+        template_id: str,
+        payload: dict[str, str],
+        *,
+        idempotency_key: str,
+    ) -> None:
+        """Deliver one subscribe message; raises on transport failure.
+
+        ``idempotency_key`` is a hash of (template_key, business_id, recipient) so
+        a gateway that saw a replayed delivery (a reclaimed lease whose first
+        attempt *did* reach the wire before the worker died) can drop it.
+        """
 
 
 @runtime_checkable

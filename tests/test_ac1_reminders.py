@@ -173,3 +173,132 @@ def test_non_ascii_session_title_still_renders(tenant, session, service):
     assert template_id == "tpl-04-demo"
     assert payload["session_title"] == "示例课·会员增长闭门会（虚构）"
     assert payload["lead_time"] == "T-24h"
+
+# --- Lease / stale-claim reclamation -----------------------------------------
+#
+# These three cover the crash window that a bare ON CONFLICT DO NOTHING leaves
+# open: a worker that grabs the slot and dies before stamping it must not turn a
+# reminder into a permanent no-op. ``now`` is the injected clock and ``CLAIM_TTL`
+# is five minutes, so "stale" means an ``updated_at`` more than five minutes before
+# ``now``.
+
+
+def _insert_claim(tenant, *, template_key: str, business_id: str, contact: str, updated_at, status: str = "pending") -> None:
+    """Insert a raw claim row, the way a crashed worker or a rival scan would."""
+    with tenant.engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "insert into acad_notification_log "
+                "(id, org_id, site_id, created_at, created_by, updated_at, "
+                " recipient_contact_id, template_key, business_id, channel, status) "
+                "values (gen_random_uuid(), 'org-demo', 'site-demo', now(), 'fixture', :ua, "
+                " :contact, :template_key, :business_id, 'pending', :status)"
+            ),
+            {
+                "ua": updated_at,
+                "contact": contact,
+                "template_key": template_key,
+                "business_id": business_id,
+                "status": status,
+            },
+        )
+
+
+def _status_of(tenant, *, template_key: str, business_id: str, contact: str) -> str | None:
+    with tenant.engine.connect() as conn:
+        row = conn.execute(
+            sa.text(
+                "select status from acad_notification_log "
+                "where template_key = :t and business_id = :b and recipient_contact_id = :c"
+            ),
+            {"t": template_key, "b": business_id, "c": contact},
+        ).first()
+    return row[0] if row else None
+
+
+def _grant(tenant, contact: str, template_key: str) -> None:
+    with tenant.session() as s:
+        s.add(
+            SubscribeGrant(
+                org_id="org-demo",
+                site_id="site-demo",
+                created_by="fixture",
+                contact_id=contact,
+                template_key=template_key,
+                granted=True,
+            )
+        )
+        s.commit()
+
+
+def test_stale_claim_is_reclaimed_and_sent(tenant, session, service):
+    """A claim stuck in pending past CLAIM_TTL is taken over, not orphaned."""
+    row = make_session_row(tenant, starts_at=NOW + timedelta(hours=24))
+    add_enrollment(tenant, row, "contact-s01", "enrolled")
+    _grant(tenant, "contact-s01", "class_reminder_24h")
+    business_id = reminder_business_id(row.id, 24)
+    _insert_claim(
+        tenant,
+        template_key="class_reminder_24h",
+        business_id=business_id,
+        contact="contact-s01",
+        updated_at=NOW - timedelta(minutes=10),  # older than CLAIM_TTL (5 min)
+        status="pending",
+    )
+
+    stats = scan_due_reminders(session, service, now=NOW)
+    session.commit()
+
+    assert stats.sent == 1, "the stale lease must be reclaimed and delivered"
+    assert _status_of(tenant, template_key="class_reminder_24h", business_id=business_id, contact="contact-s01") == "sent"
+    assert len(service._sender.calls) == 1
+
+
+def test_fresh_in_flight_claim_is_not_stolen(tenant, session, service):
+    """A claim inside its lease is owned by a live worker and is left alone."""
+    row = make_session_row(tenant, starts_at=NOW + timedelta(hours=24))
+    add_enrollment(tenant, row, "contact-s02", "enrolled")
+    _grant(tenant, "contact-s02", "class_reminder_24h")
+    business_id = reminder_business_id(row.id, 24)
+    _insert_claim(
+        tenant,
+        template_key="class_reminder_24h",
+        business_id=business_id,
+        contact="contact-s02",
+        updated_at=NOW,  # brand new: inside the 5 minute lease
+        status="pending",
+    )
+
+    stats = scan_due_reminders(session, service, now=NOW)
+    session.commit()
+
+    assert stats.sent == 0
+    assert stats.duplicates == 1
+    assert service._sender.calls == []
+    assert _status_of(tenant, template_key="class_reminder_24h", business_id=business_id, contact="contact-s02") == "pending"
+
+
+def test_failed_send_releases_the_slot_for_a_retry(tenant, session, service):
+    """When the sender raises the row becomes failed and the next scan retries it."""
+    row = make_session_row(tenant, starts_at=NOW + timedelta(hours=24))
+    add_enrollment(tenant, row, "contact-s03", "enrolled")
+    _grant(tenant, "contact-s03", "class_reminder_24h")
+    business_id = reminder_business_id(row.id, 24)
+
+    service._sender.fail_with = RuntimeError("gateway exploded")
+    first = scan_due_reminders(session, service, now=NOW)
+    session.commit()
+
+    assert first.sent == 0
+    assert _status_of(tenant, template_key="class_reminder_24h", business_id=business_id, contact="contact-s03") == "failed"
+
+    # The lease is released, so the very next scan (still inside the TTL) retries.
+    service._sender.fail_with = None
+    second = scan_due_reminders(session, service, now=NOW)
+    session.commit()
+
+    assert second.sent == 1
+    assert _status_of(tenant, template_key="class_reminder_24h", business_id=business_id, contact="contact-s03") == "sent"
+    assert len(service._sender.calls) == 1
+    # The retry reuses the same idempotency key, so a real gateway can de-dupe.
+    assert len(set(service._sender.idempotency_keys)) == 1

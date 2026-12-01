@@ -16,7 +16,7 @@
 | psycopg | 3.2.3 | 只装 psycopg 3，不装 psycopg2 |
 | Alembic | 1.13.3 | 发送记录表迁移 |
 | PostgreSQL | 16 | 实测 16.16；唯一约束与 `ON CONFLICT` 语义依赖 PG，SQLite 不支持 |
-| pytest | 8.3.4 | 46 条用例 |
+| pytest | 8.3.4 | 49 条用例 |
 
 安装：
 
@@ -70,7 +70,7 @@ python -m app --tick                 # 只跑一次定时扫描并打印摘要
 python -m pytest -v
 ```
 
-预期末行：`46 passed`。实测一次完整运行 `46 passed in 119.84s (0:01:59)`。
+预期末行：`49 passed`。实测一次完整运行见 `docs/checks/pytest.log` 的 `last_line`。
 
 测试需要真 PostgreSQL 16（`ACAD_TEST_DATABASE_URL`）。每条用例建一个独立 schema、跑完 drop，
 彼此不干扰，也不会污染共享库。用例不使用 sleep，时钟一律注入（`now=`）。
@@ -88,9 +88,9 @@ python samples/demo_walkthrough.py    # 打印一遍完整流程，便于人工�
 | 文件 | 内容 |
 | --- | --- |
 | `alembic-upgrade.log` / `alembic-downgrade.log` / `alembic-reupgrade.log` | 迁移三连，三份都是 `exit_code: 0` |
-| `pytest.log` | 全量 verbose 输出，末行 `46 passed` |
+| `pytest.log` | 全量 verbose 输出，末行为当次真实的 `49 passed in ...` |
 | `demo-walkthrough.log` | `samples/demo_walkthrough.py` 的完整输出，末行 `review invites sent: 1 to ['contact-demo-c']` |
-| `negative-controls.log` / `negative-controls.json` | 四条反向对照，逐条给健康值与破坏值 |
+| `negative-controls.log` / `negative-controls.json` | 五条反向对照，逐条给健康值与破坏值 |
 | `ac-states.log` | 固定字段的验收状态表（AC / 检查项 / 期望 / 实测 / 证据） |
 | `summary.json` | 本次生成时间、Python 版本与每条命令的退出码 |
 
@@ -118,19 +118,25 @@ python samples/demo_walkthrough.py    # 打印一遍完整流程，便于人工�
 * 触发点 6 的 `business_id` 用报名 id 而不是课期 id，否则同一课期两个学员会互相覆盖；
 * 触发点 4 只发给 `enrolled` / `approved` 的报名，候补与已拒绝不发。
 
-## 6. 发送记录与幂等
+## 6. 发送记录、幂等与租约回收
 
-`acad_notification_log` 一行代表一次成功占位，字段：`recipient_contact_id`、`template_key`、
-`business_id`、`channel`、`status`、`sent_at`，加统一七字段（`id`/`org_id`/`site_id`/`created_at`/
-`created_by`/`updated_at`/`deleted_at`）。
+`acad_notification_log` 一行代表一次通知尝试，字段：`recipient_contact_id`、`template_key`、
+`business_id`、`channel`、`status`、`sent_at`、`failure_reason`，加统一七字段（`id`/`org_id`/
+`site_id`/`created_at`/`created_by`/`updated_at`/`deleted_at`）。
 
-唯一约束 `uq_acad_notification_log_once` 落在 `(template_key, business_id, recipient_contact_id)`。
-插入用 `ON CONFLICT ON CONSTRAINT ... DO NOTHING`（`app/notify/service.py` 的 `claim_slot`），
-理由是它在 PostgreSQL 里保持事务干净：捕获 `IntegrityError` 会把当前事务打成 aborted，每行都要
-再套 `SAVEPOINT`，而且仍然要自己重新查一次赢家。`DO NOTHING` 一条语句、`rowcount == 0` 即「输了」。
+唯一约束 `uq_acad_notification_log_once` 落在 `(template_key, business_id, recipient_contact_id)`，
+保证同一三元组只有一行。插入用 `ON CONFLICT ON CONSTRAINT ... DO NOTHING`（`app/notify/service.py`
+的 `claim_slot`），理由是它在 PostgreSQL 里保持事务干净：捕获 `IntegrityError` 会把当前事务打成
+aborted，每行都要再套 `SAVEPOINT`，而且仍要自己重新查赢家。`DO NOTHING` 一条语句、`rowcount == 0` 即「输了」。
 
-发送流程的次序是「先占位、后判授权」：并发扫描里只有一个 worker 拿到行，其余直接返回
-`duplicate`，连授权查询都不做，因此重跑定时任务不会重复发送。
+**状态机与租约**（`claim_slot` 两段式）：
+
+1. 第一段照旧 `INSERT ... ON CONFLICT DO NOTHING RETURNING id`——插进去就是抢到；
+2. 插不进去时，第二段用一条原子 `UPDATE ... WHERE 三元组 AND status IN ('pending','sending') AND updated_at < now - CLAIM_TTL RETURNING id` 尝试接管僵尸槽位；拿到行即接管成功，拿不到说明有别人在途（`duplicate`）。用 UPDATE…RETURNING 而不是先 SELECT 再 UPDATE，是为两个 worker 同时接管时只有一个能拿到行。`status='failed'`（发送失败后显式释放）的行不受 TTL 限制，下一轮立即重试。
+
+`status` 取值：`pending`（刚抢到）→ `sending`（被接管、在途）→ `sent`（已发）；发送抛异常则置 `failed` 并把异常摘要写进 `failure_reason`（不含个人信息），绝不留在 `pending` 当僵尸。`CLAIM_TTL` 默认 5 分钟（`service.py` 常量，可注入）：够一次 HTTP 发送，又不至于让崩溃拖慢太多。租约起点是 `updated_at`，没有单独的 `claimed_at` 列。
+
+**投递语义是 at-least-once，不是 exactly-once。** 一个抢到行就崩溃的 worker，在 `CLAIM_TTL` 到期前和「只是慢」无法区分；接管者会再发一次。为降低重复风险，每次发送都带一个由三元组派生的 `idempotency_key`（`sha256` 前 32 位，见 `service.py::idempotency_key`），真实微信网关可用它去重，桩实现忽略即可。反过来，「永不回收」会把每次崩溃都变成一条永久丢失的提醒，对课前提醒更糟——所以选回收 + 幂等键，并如实说明这条边界。
 
 ## 7. 授权与降级
 
@@ -147,6 +153,7 @@ python samples/demo_walkthrough.py    # 打印一遍完整流程，便于人工�
 | 现在 | 真实系统 | 换的地方 |
 | --- | --- | --- |
 | `DbSubscribeStatusPort`（读 `acad_subscribe_grant`） | S3-MINI 会员小程序 v1 | `app/factory.py` 里换 adapter，接口是 `get_subscribe_status(contact_id, template_key)` |
+| `CountingSender.send(..., idempotency_key=...)`（只记调用） | 微信订阅消息接口 | 网关侧用 `idempotency_key` 去重，抵消租约回收带来的 at-least-once 重发 |
 | `DbInboxChannel`（写 `acad_inbox_notification`） | S5-GW 通知网关 | 同上，接口是 `send(contact_id, template_key, business_id, title, body)` |
 | `CountingSender`（只记调用） | 微信订阅消息接口 | 换 `WeChatSubscribeSender`，注入一个发 HTTPS 的 transport |
 | `acad_session` / `acad_enrollment` / `acad_camp_application` | 学院主数据 | 这三个表只读，接真实库时换成视图或查询即可 |
@@ -170,7 +177,7 @@ app/
   api.py               /healthz 与两个 /internal/scans/*
   factory.py           adapter 装配（唯一需要改的对接点）
 alembic/versions/0001_acad_notification_log.py   五张表 + 唯一约束
-tests/                 46 条用例，按 AC 分文件
+tests/                 49 条用例，按 AC 分文件
 tools/                 run_checks.py（重生成证据）、negative_controls.py（反向对照）
 samples/               demo_walkthrough.py（人工核对的完整流程）
 docs/checks/           机器可读证据
@@ -180,5 +187,7 @@ docs/checks/           机器可读证据
 
 * 微信侧的真实 HTTP 调用没有在本仓发出：`WeChatSubscribeSender` 由注入的 transport 决定，测试与
   样例都注入计数器。真实 `access_token` 的获取与刷新属于 S3-MINI 的职责，不在本单范围。
+* 投递语义为 at-least-once：租约回收会重发一次崩溃那次的消息，去重依赖网关侧的 `idempotency_key`；
+  本仓只保证「一个三元组一行记录、一条逻辑消息」，不承诺端到端 exactly-once。
 * 学院主数据（课期、报名、训练营申请）在本仓以三张表代替，接入真实库时按第 8 节替换。
 * 定时任务的进程管理（守护、单实例、错过的补偿调度）不在本单范围；本仓给的是扫描与幂等语义。
